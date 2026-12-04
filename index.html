@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4e79">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ミヤテック 現場ログ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-header">
+  <h1>ミヤテック 現場ログ</h1>
+  <div class="header-actions">
+    <button id="btn-menu" class="icon-btn" aria-label="メニュー">⋯</button>
+  </div>
+  <div id="menu" class="menu" hidden>
+    <button id="btn-export">バックアップを書き出す (JSON)</button>
+    <button id="btn-export-csv">月の一覧をCSVで書き出す</button>
+    <label class="menu-file">バックアップを読み込む<input type="file" id="file-import" accept="application/json"></label>
+  </div>
+</header>
+
+<nav class="month-nav">
+  <button id="prev-month" class="icon-btn" aria-label="前の月">‹</button>
+  <button id="month-label" class="month-label"></button>
+  <button id="next-month" class="icon-btn" aria-label="次の月">›</button>
+</nav>
+
+<div class="tabs" role="tablist">
+  <button class="tab active" data-view="list" role="tab">月の一覧</button>
+  <button class="tab" data-view="map" role="tab">マップ</button>
+  <button class="tab" data-view="review" role="tab">振り返り</button>
+</div>
+
+<main>
+  <section id="view-list" class="view active">
+    <div class="search-row">
+      <input id="search" type="search" placeholder="現場名・住所・メモで検索（全期間）">
+    </div>
+    <div id="month-summary" class="month-summary"></div>
+    <div id="site-list" class="site-list"></div>
+  </section>
+
+  <section id="view-map" class="view">
+    <div class="map-toolbar">
+      <label><input type="radio" name="map-scope" value="month" checked> この月</label>
+      <label><input type="radio" name="map-scope" value="all"> 全期間</label>
+    </div>
+    <div id="map" class="map"></div>
+  </section>
+
+  <section id="view-review" class="view">
+    <div id="review"></div>
+  </section>
+</main>
+
+<button id="btn-add" class="fab" aria-label="現場を追加">＋</button>
+
+<!-- 登録・編集フォーム -->
+<dialog id="dlg-form" class="sheet">
+  <form id="site-form" method="dialog">
+    <div class="sheet-head">
+      <h2 id="form-title">現場を追加</h2>
+      <button type="button" class="icon-btn" data-close>✕</button>
+    </div>
+    <input type="hidden" name="id">
+    <label>現場名 <span class="req">*</span>
+      <input name="name" required placeholder="例）〇〇ビル 空調更新工事">
+    </label>
+    <div class="grid2">
+      <label>開始日 <span class="req">*</span><input name="date" type="date" required></label>
+      <label>終了日<input name="endDate" type="date"></label>
+    </div>
+    <div class="grid2">
+      <label>元請・お客様<input name="client" placeholder="例）△△建設"></label>
+      <label>作業区分
+        <input name="category" list="category-list" placeholder="例）設備 / 電気 / 点検">
+        <datalist id="category-list"></datalist>
+      </label>
+    </div>
+    <label>住所
+      <div class="addr-row">
+        <input name="address" placeholder="住所を入力して「検索」">
+        <button type="button" id="btn-geocode">検索</button>
+      </div>
+    </label>
+    <div class="loc-buttons">
+      <button type="button" id="btn-here">📍 現在地を使う</button>
+      <span id="loc-status" class="muted"></span>
+    </div>
+    <div id="pick-map" class="pick-map"></div>
+    <p class="muted small">地図をタップすると位置を指定・修正できます。</p>
+    <input type="hidden" name="lat"><input type="hidden" name="lng">
+    <div class="grid2">
+      <label>同行者<input name="members" placeholder="例）田中、佐藤"></label>
+      <label>評価
+        <select name="rating">
+          <option value="0">—</option>
+          <option value="1">★</option><option value="2">★★</option><option value="3">★★★</option>
+          <option value="4">★★★★</option><option value="5">★★★★★</option>
+        </select>
+      </label>
+    </div>
+    <label>作業内容・メモ
+      <textarea name="memo" rows="4" placeholder="作業内容、気づき、次回への申し送りなど"></textarea>
+    </label>
+    <label>写真
+      <input type="file" id="photo-input" accept="image/*" multiple>
+    </label>
+    <div id="photo-preview" class="photos"></div>
+    <div class="sheet-foot">
+      <button type="button" id="btn-delete" class="danger" hidden>削除</button>
+      <span class="spacer"></span>
+      <button type="button" data-close>キャンセル</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 詳細 -->
+<dialog id="dlg-detail" class="sheet">
+  <div class="sheet-head">
+    <h2 id="detail-title"></h2>
+    <button type="button" class="icon-btn" data-close>✕</button>
+  </div>
+  <div id="detail-body"></div>
+  <div class="sheet-foot">
+    <button type="button" id="btn-detail-map">マップで見る</button>
+    <span class="spacer"></span>
+    <button type="button" id="btn-detail-edit" class="primary">編集</button>
+  </div>
+</dialog>
+
+<!-- 月選択 -->
+<dialog id="dlg-month" class="sheet small-sheet">
+  <div class="sheet-head">
+    <h2>月を選ぶ</h2>
+    <button type="button" class="icon-btn" data-close>✕</button>
+  </div>
+  <div class="year-nav">
+    <button id="year-prev" class="icon-btn">‹</button><span id="year-label"></span><button id="year-next" class="icon-btn">›</button>
+  </div>
+  <div id="month-grid" class="month-grid"></div>
+</dialog>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
