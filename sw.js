@@ -1,5 +1,5 @@
 // オフラインでもアプリ本体が開けるようにキャッシュする（地図タイルは通信時のみ）
-const CACHE = 'genba-v1';
+const CACHE = 'genba-v2';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg',
   './vendor/leaflet/leaflet.css',
@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.hostname.includes('tile.openstreetmap.org') || url.hostname.includes('nominatim')) return;
+  if (e.request.method !== 'GET' || url.hostname.includes('tile.openstreetmap.org') || url.hostname.includes('nominatim') || url.hostname.endsWith('gsi.go.jp')) return;
   // ネット優先、失敗したらキャッシュ
   e.respondWith(
     fetch(e.request).then((r) => {

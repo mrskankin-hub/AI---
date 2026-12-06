@@ -69,35 +69,46 @@
       <button type="button" class="icon-btn" data-close>✕</button>
     </div>
     <input type="hidden" name="id">
-    <label>現場名 <span class="req">*</span>
-      <input name="name" required placeholder="例）〇〇ビル 空調更新工事">
+    <input type="hidden" name="lat"><input type="hidden" name="lng">
+    <div class="loc-box">
+      <div class="loc-buttons">
+        <button type="button" id="btn-here" class="primary">📍 現在地</button>
+        <span id="loc-status" class="loc-status muted">位置未設定</span>
+      </div>
+      <div id="pick-map" class="pick-map"></div>
+      <p class="muted small">ピンがズレていたら地図をタップ／ピンをドラッグ。右上で「航空写真」に切り替えると建物単位で合わせやすくなります。</p>
+    </div>
+    <label>現場名
+      <input name="name" list="name-list" autocomplete="off" placeholder="空欄なら住所で保存／過去の現場は候補から選択">
+      <datalist id="name-list"></datalist>
     </label>
-    <div class="grid2">
-      <label>開始日 <span class="req">*</span><input name="date" type="date" required></label>
-      <label>終了日<input name="endDate" type="date"></label>
-    </div>
-    <div class="grid2">
-      <label>元請・お客様<input name="client" placeholder="例）△△建設"></label>
-      <label>作業区分
-        <input name="category" list="category-list" placeholder="例）設備 / 電気 / 点検">
-        <datalist id="category-list"></datalist>
-      </label>
-    </div>
     <label>住所
       <div class="addr-row">
-        <input name="address" placeholder="住所を入力して「検索」">
+        <input name="address" placeholder="自動入力されます（入力して「検索」も可）">
         <button type="button" id="btn-geocode">検索</button>
       </div>
     </label>
-    <div class="loc-buttons">
-      <button type="button" id="btn-here">📍 現在地を使う</button>
-      <span id="loc-status" class="muted"></span>
-    </div>
-    <div id="pick-map" class="pick-map"></div>
-    <p class="muted small">地図をタップすると位置を指定・修正できます。</p>
-    <input type="hidden" name="lat"><input type="hidden" name="lng">
     <div class="grid2">
-      <label>同行者<input name="members" placeholder="例）田中、佐藤"></label>
+      <label>日付<input name="date" type="date" required></label>
+      <label>元請・お客様<input name="client" list="client-list" placeholder="例）△△建設"><datalist id="client-list"></datalist></label>
+    </div>
+    <label>作業区分</label>
+    <div id="category-chips" class="chips"></div>
+    <input name="category" list="category-list" placeholder="例）設備 / 電気 / 点検" class="category-input">
+    <datalist id="category-list"></datalist>
+    <label>作業内容・メモ
+      <textarea name="memo" rows="3" placeholder="作業内容、気づき、次回への申し送りなど"></textarea>
+    </label>
+    <label class="photo-btn">📷 写真を追加
+      <input type="file" id="photo-input" accept="image/*" multiple hidden>
+    </label>
+    <div id="photo-preview" class="photos"></div>
+    <details id="more-fields" class="more">
+      <summary>その他の項目（終了日・同行者・評価）</summary>
+      <div class="grid2">
+        <label>終了日（複数日の現場）<input name="endDate" type="date"></label>
+        <label>同行者<input name="members" placeholder="例）田中、佐藤"></label>
+      </div>
       <label>評価
         <select name="rating">
           <option value="0">—</option>
@@ -105,14 +116,7 @@
           <option value="4">★★★★</option><option value="5">★★★★★</option>
         </select>
       </label>
-    </div>
-    <label>作業内容・メモ
-      <textarea name="memo" rows="4" placeholder="作業内容、気づき、次回への申し送りなど"></textarea>
-    </label>
-    <label>写真
-      <input type="file" id="photo-input" accept="image/*" multiple>
-    </label>
-    <div id="photo-preview" class="photos"></div>
+    </details>
     <div class="sheet-foot">
       <button type="button" id="btn-delete" class="danger" hidden>削除</button>
       <span class="spacer"></span>

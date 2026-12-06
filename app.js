@@ -151,11 +151,23 @@
   }
 
   // ---------- マップ ----------
+  // 地図の種類：標準地図（OpenStreetMap）／航空写真（国土地理院）。選択は端末に記憶
+  function addBaseLayers(m) {
+    const layers = {
+      '地図': L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19 }),
+      '航空写真': L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>', maxZoom: 20, maxNativeZoom: 18 }),
+    };
+    const saved = localStorage.getItem('genba-base') || '地図';
+    (layers[saved] || layers['地図']).addTo(m);
+    L.control.layers(layers, null, { position: 'topright' }).addTo(m);
+    m.on('baselayerchange', (e) => localStorage.setItem('genba-base', e.name));
+  }
   let map, mapLayer;
   function ensureMap() {
     if (map) return;
     map = L.map('map', { zoomControl: true }).setView(DEFAULT_CENTER, 10);
-    L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(map);
+    addBaseLayers(map);
     mapLayer = L.layerGroup().addTo(map);
   }
   function numIcon(n, old) {
@@ -393,50 +405,156 @@
 
   // ---------- 登録フォーム ----------
   const form = $('#site-form');
-  let pickMap, pickMarker, formPhotos = [];
+  let pickMap, pickMarker, accCircle, formPhotos = [];
   function ensurePickMap() {
     if (pickMap) return;
     pickMap = L.map('pick-map').setView(DEFAULT_CENTER, 11);
-    L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(pickMap);
-    pickMap.on('click', (e) => setPickLocation(e.latlng.lat, e.latlng.lng, true));
+    addBaseLayers(pickMap);
+    pickMap.on('click', (e) => {
+      stopLocate();
+      setPickLocation(e.latlng.lat, e.latlng.lng, { reverse: true, force: true });
+      locStatus('📍 地図で指定した位置', 'good');
+    });
   }
-  function setPickLocation(lat, lng, reverse) {
-    form.lat.value = (+lat).toFixed(6);
-    form.lng.value = (+lng).toFixed(6);
+  function locStatus(text, cls = '') {
+    const el = $('#loc-status');
+    el.textContent = text;
+    el.className = 'loc-status ' + (cls || 'muted');
+  }
+  // acc: 測位精度(m)。指定時は精度の円を表示
+  function setPickLocation(lat, lng, { reverse = false, force = false, acc = null } = {}) {
+    form.lat.value = (+lat).toFixed(7);
+    form.lng.value = (+lng).toFixed(7);
     if (!pickMarker) {
       pickMarker = L.marker([lat, lng], { draggable: true }).addTo(pickMap);
-      pickMarker.on('dragend', () => { const p = pickMarker.getLatLng(); setPickLocation(p.lat, p.lng, true); });
+      pickMarker.on('dragstart', stopLocate);
+      pickMarker.on('dragend', () => {
+        const p = pickMarker.getLatLng();
+        setPickLocation(p.lat, p.lng, { reverse: true, force: true });
+        locStatus('📍 ピンで調整した位置', 'good');
+      });
     } else pickMarker.setLatLng([lat, lng]);
-    $('#loc-status').textContent = `位置: ${(+lat).toFixed(5)}, ${(+lng).toFixed(5)}`;
-    if (reverse && !form.address.value.trim()) reverseGeocode(lat, lng);
+    if (accCircle) { pickMap.removeLayer(accCircle); accCircle = null; }
+    if (acc) accCircle = L.circle([lat, lng], { radius: acc, color: '#2e75b6', weight: 1, fillOpacity: 0.12 }).addTo(pickMap);
+    if (reverse) reverseGeocode(lat, lng, force);
   }
+
+  // ---- 高精度の現在地取得：数秒間測位を続け、最も精度の良い値を採用 ----
+  let watchId = null, locTimer = null, best = null;
+  function stopLocate() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    clearTimeout(locTimer);
+    watchId = null; locTimer = null;
+    $('#btn-here').disabled = false;
+  }
+  function startLocate() {
+    stopLocate();
+    if (!navigator.geolocation) { locStatus('この端末では現在地を取得できません', 'warn'); return; }
+    best = null;
+    $('#btn-here').disabled = true;
+    locStatus('📡 現在地を測位中…');
+    const finish = () => {
+      stopLocate();
+      if (!best) { locStatus('現在地を取得できませんでした。地図をタップして指定してください', 'warn'); return; }
+      const a = Math.round(best.acc);
+      if (a <= 30) locStatus(`📍 現在地（精度 ±${a}m）`, 'good');
+      else locStatus(`📍 現在地（精度 ±${a}m・やや粗い）ズレていれば地図で修正してください`, 'warn');
+      reverseGeocode(best.lat, best.lng, false);
+    };
+    watchId = navigator.geolocation.watchPosition(
+      (p) => {
+        const { latitude: lat, longitude: lng, accuracy: acc } = p.coords;
+        if (!best || acc < best.acc) {
+          const first = !best;
+          best = { lat, lng, acc };
+          setPickLocation(lat, lng, { acc });
+          const z = acc <= 30 ? 18 : acc <= 100 ? 17 : 15;
+          if (first) pickMap.setView([lat, lng], z); else pickMap.panTo([lat, lng]);
+        }
+        locStatus(`📡 測位中… 精度 ±${Math.round(best.acc)}m`);
+        if (best.acc <= 10) finish(); // 十分な精度になったら終了
+      },
+      (err) => {
+        if (best) return finish();
+        stopLocate();
+        locStatus(err.code === 1 ? '位置情報の利用が許可されていません（端末の設定を確認してください）' : '現在地を取得できませんでした。地図をタップして指定してください', 'warn');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+    );
+    locTimer = setTimeout(finish, 12000); // 最長12秒で確定
+  }
+  $('#btn-here').onclick = startLocate;
+  $('#dlg-form').addEventListener('close', stopLocate);
+
   function lastLocation() {
     const withLoc = [...state.sites].filter((s) => s.lat).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     return withLoc[0] ? [+withLoc[0].lat, +withLoc[0].lng] : DEFAULT_CENTER;
   }
-  function knownCategories() {
-    const set = new Set(['設備', '電気', '空調', '給排水', '点検', '修理', '新築', '改修', '撤去']);
-    state.sites.forEach((s) => s.category && set.add(s.category));
-    $('#category-list').innerHTML = [...set].map((c) => `<option value="${esc(c)}">`).join('');
+  // 過去の入力から候補を作る
+  const recentFirst = () => [...state.sites].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const uniq = (arr) => [...new Set(arr.filter(Boolean))];
+  function fillSuggestions() {
+    const opt = (v) => `<option value="${esc(v)}">`;
+    const rs = recentFirst();
+    $('#name-list').innerHTML = uniq(rs.map((s) => s.name)).slice(0, 50).map(opt).join('');
+    $('#client-list').innerHTML = uniq(rs.map((s) => s.client)).slice(0, 30).map(opt).join('');
+    const used = uniq(rs.map((s) => s.category));
+    const cats = uniq([...used, '設備', '電気', '空調', '給排水', '点検', '修理']).slice(0, 8);
+    $('#category-list').innerHTML = cats.map(opt).join('');
+    $('#category-chips').innerHTML = cats.map((c) => `<button type="button" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+    syncChips();
   }
+  function syncChips() {
+    $$('#category-chips button').forEach((b) => b.classList.toggle('on', b.dataset.cat === form.category.value.trim()));
+  }
+  $('#category-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    form.category.value = form.category.value.trim() === b.dataset.cat ? '' : b.dataset.cat;
+    syncChips();
+  });
+  form.category.addEventListener('input', syncChips);
+
+  // 過去の現場名を選ぶと、お客様・区分・住所・位置をコピー（同じ現場への再訪がワンタップ）
+  form.name.addEventListener('change', () => {
+    if (form.id.value) return;
+    const prev = recentFirst().find((s) => s.name === form.name.value.trim());
+    if (!prev) return;
+    if (!form.client.value) form.client.value = prev.client || '';
+    if (!form.category.value) { form.category.value = prev.category || ''; syncChips(); }
+    if (prev.lat) {
+      stopLocate();
+      form.address.value = prev.address || '';
+      setPickLocation(prev.lat, prev.lng);
+      pickMap.setView([prev.lat, prev.lng], 18);
+      locStatus('📍 前回登録した位置を使用', 'good');
+    }
+  });
 
   function openForm(id) {
     form.reset();
+    stopLocate();
     formPhotos = [];
-    $('#loc-status').textContent = '';
-    knownCategories();
+    fillSuggestions();
     const s = id ? state.sites.find((x) => x.id === id) : null;
     $('#form-title').textContent = s ? '現場を編集' : '現場を追加';
     $('#btn-delete').hidden = !s;
+    let autoLocate = false;
     if (s) {
       ['id', 'name', 'date', 'endDate', 'client', 'category', 'address', 'members', 'memo', 'lat', 'lng'].forEach((k) => form[k].value = s[k] ?? '');
       form.rating.value = s.rating || 0;
       formPhotos = [...(s.photos || [])];
+      syncChips();
+      $('#more-fields').open = !!(s.endDate || s.members || +s.rating);
+      locStatus(s.lat ? '📍 登録済みの位置' : '位置未設定', s.lat ? 'good' : '');
     } else {
       form.id.value = '';
-      // 表示中の月が今月なら今日、違えばその月の1日
+      $('#more-fields').open = false;
       const t = todayStr();
-      form.date.value = t.startsWith(curKey()) ? t : `${curKey()}-01`;
+      // 今月を表示中なら今日の日付＋現在地を自動取得（現場でそのまま登録できる）
+      autoLocate = t.startsWith(curKey());
+      form.date.value = autoLocate ? t : `${curKey()}-01`;
+      locStatus('位置未設定（「📍 現在地」または地図をタップ）');
     }
     renderPhotoPreview();
     $('#dlg-form').showModal();
@@ -444,47 +562,53 @@
     setTimeout(() => {
       pickMap.invalidateSize();
       if (pickMarker) { pickMap.removeLayer(pickMarker); pickMarker = null; }
-      if (s && s.lat) { setPickLocation(s.lat, s.lng, false); pickMap.setView([s.lat, s.lng], 15); }
+      if (accCircle) { pickMap.removeLayer(accCircle); accCircle = null; }
+      if (s && s.lat) { setPickLocation(s.lat, s.lng); pickMap.setView([s.lat, s.lng], 17); }
       else pickMap.setView(lastLocation(), 11);
+      if (autoLocate) startLocate();
     }, 50);
   }
   $('#btn-add').onclick = () => openForm(null);
 
-  // 現在地
-  $('#btn-here').onclick = () => {
-    if (!navigator.geolocation) { $('#loc-status').textContent = 'この端末では現在地を取得できません'; return; }
-    $('#loc-status').textContent = '現在地を取得中…';
-    navigator.geolocation.getCurrentPosition(
-      (p) => { setPickLocation(p.coords.latitude, p.coords.longitude, true); pickMap.setView([p.coords.latitude, p.coords.longitude], 16); },
-      (err) => { $('#loc-status').textContent = '現在地を取得できませんでした（' + err.message + '）'; },
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
-  };
-
-  // 住所検索（OpenStreetMap Nominatim）
+  // 住所検索：国土地理院の住所検索（日本の住所に強い）→ 見つからなければ OpenStreetMap
   $('#btn-geocode').onclick = async () => {
     const q = form.address.value.trim();
-    if (!q) { $('#loc-status').textContent = '住所を入力してください'; return; }
-    $('#loc-status').textContent = '検索中…';
+    if (!q) { locStatus('住所を入力してください', 'warn'); return; }
+    stopLocate();
+    locStatus('🔎 住所を検索中…');
+    let hit = null;
     try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&accept-language=ja&q=${encodeURIComponent(q)}`);
+      const r = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`);
       const j = await r.json();
-      if (!j.length) { $('#loc-status').textContent = '見つかりませんでした。地図をタップして指定してください'; return; }
-      setPickLocation(+j[0].lat, +j[0].lon, false);
-      pickMap.setView([+j[0].lat, +j[0].lon], 16);
-    } catch {
-      $('#loc-status').textContent = '検索に失敗しました（オフライン？）。地図をタップして指定してください';
+      if (j && j.length) hit = { lat: j[0].geometry.coordinates[1], lng: j[0].geometry.coordinates[0], label: j[0].properties.title };
+    } catch { /* 次へ */ }
+    if (!hit) {
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&accept-language=ja&q=${encodeURIComponent(q)}`);
+        const j = await r.json();
+        if (j.length) hit = { lat: +j[0].lat, lng: +j[0].lon, label: j[0].display_name };
+      } catch { /* オフライン */ }
     }
+    if (!hit) { locStatus('見つかりませんでした。地図をタップして指定してください', 'warn'); return; }
+    setPickLocation(hit.lat, hit.lng);
+    pickMap.setView([hit.lat, hit.lng], 18);
+    locStatus(`📍 住所から設定：${hit.label}（建物の位置がズレていればタップで修正）`, 'good');
   };
-  async function reverseGeocode(lat, lng) {
+
+  // 位置から住所を自動入力（force: 既に入力済みでも上書き）
+  let revSeq = 0;
+  async function reverseGeocode(lat, lng, force) {
+    if (!force && form.address.value.trim()) return;
+    const seq = ++revSeq;
     try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=ja&lat=${lat}&lon=${lng}`);
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=ja&lat=${lat}&lon=${lng}`);
       const j = await r.json();
-      if (j && j.address && !form.address.value.trim()) {
-        const a = j.address;
-        const parts = [a.province || a.state, a.city || a.town || a.village, a.suburb || a.quarter, a.neighbourhood, a.road].filter(Boolean);
-        form.address.value = parts.length ? parts.join('') : (j.display_name || '');
-      }
+      if (seq !== revSeq || !j || !j.address) return;
+      if (!force && form.address.value.trim()) return;
+      const a = j.address;
+      const parts = [a.province || a.state, a.city, a.county, a.town || a.village, a.city_district, a.suburb || a.quarter, a.neighbourhood, a.house_number]
+        .filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i);
+      form.address.value = parts.length ? parts.join('') : (j.display_name || '');
     } catch { /* オフライン時は無視 */ }
   }
 
@@ -521,7 +645,9 @@
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!form.name.value.trim() || !form.date.value) return;
+    if (!form.date.value) return;
+    // 現場名が空なら住所（なければ日付）で保存
+    if (!form.name.value.trim()) form.name.value = form.address.value.trim() || `現場 ${fmtDate(form.date.value)}`;
     const existing = form.id.value ? state.sites.find((x) => x.id === form.id.value) : null;
     const t = Date.now();
     const site = {

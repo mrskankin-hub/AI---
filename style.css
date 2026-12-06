@@ -146,3 +146,20 @@ dialog input:not([type=file]):not([type=radio]), dialog select, dialog textarea 
   .grid2 { grid-template-columns: 1fr; gap: 0; }
   .month-label { font-size: 18px; min-width: 130px; }
 }
+
+/* 位置入力・かんたん登録 */
+.loc-box { background: var(--bg); border-radius: 10px; padding: 10px; margin-top: 8px; }
+.loc-box .loc-buttons { margin-top: 0; }
+.loc-status { flex: 1; }
+.loc-status.good { color: #2e8b57; font-weight: 600; }
+.loc-status.warn { color: #b26a00; font-weight: 600; }
+.pick-map { height: 300px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chips button { padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+.chips button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+dialog .category-input { margin-top: 6px !important; }
+.photo-btn { display: inline-block !important; margin-top: 12px !important; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text) !important; cursor: pointer; }
+details.more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.more summary { cursor: pointer; color: var(--brand-2); font-size: 14px; }
+/* iPhoneで入力時に画面が拡大されないよう16px */
+dialog input:not([type=file]):not([type=radio]), dialog select, dialog textarea { font-size: 16px; }
