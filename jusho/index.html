@@ -62,7 +62,7 @@ textarea{min-height:180px;resize:vertical}
 <body>
 <header>
   <div class="top"><h1>現場住所検索</h1><span id="st">読み込み中…</span></div>
-  <div class="sbox"><input id="q" type="search" placeholder="現場名・元請・住所で検索" autocomplete="off" aria-label="検索"></div>
+  <div class="sbox"><input id="q" type="search" placeholder="キーワードで検索（例：千住 / べるえあ / 12/16）" autocomplete="off" aria-label="検索"></div>
   <div class="chips" id="chips"></div>
 </header>
 <main id="list"><p class="empty">読み込み中…</p></main>
@@ -151,10 +151,20 @@ function card(s,preview){
     <button class="btn del" data-del="${esc(s.id)}">削除</button></div>`;
   return `<div class="card">${preview?`<div class="zp">${esc(s.date)}</div>`:''}<div class="cl">${esc(s.client)}</div><div class="nm">${esc(s.name)}</div>${s.work?`<div class="wk">${esc(s.work)}</div>`:''}${a}${s.notes?`<div class="nt">${esc(s.notes)}</div>`:''}${acts}</div>`;
 }
+/* 検索用の正規化：全角半角・ひらがな/カタカナ・ハイフンやスペースの違いを吸収 */
+const norm=s=>String(s??'').normalize('NFKC').toLowerCase()
+  .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
+  .replace(/[\s\-‐‑–—―−ー〒・,，、。.()（）@＠]/g,'')
+  .replace(/ヶ/g,'ケ').replace(/之/g,'ノ');
+function hay(s){
+  const [y,m,d]=s.date.split('-').map(Number);const w=WD[new Date(y,m-1,d).getDay()];
+  return norm([s.client,s.name,s.work,s.addr,s.notes,s.zip,`${m}/${d}`,`${m}月${d}日`,`${d}日`,`${w}曜`].join(' '));
+}
 function render(){
-  const t=today(),qq=q.trim().normalize('NFKC').toLowerCase();
+  const t=today(),qq=q.trim();
+  const keys=qq.normalize('NFKC').split(/\s+/).map(norm).filter(Boolean);
   let arr=[...sites.values()];
-  if(qq)arr=arr.filter(s=>[s.client,s.name,s.work,s.addr,s.notes,s.zip].join(' ').toLowerCase().includes(qq));
+  if(keys.length)arr=arr.filter(s=>{const h=hay(s);return keys.every(k=>h.includes(k))});
   else if(scope==='up')arr=arr.filter(s=>s.date>=t);
   else if(scope==='today')arr=arr.filter(s=>s.date===t);
   arr.sort((a,b)=>qq||scope==='all'?b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'ja'):a.date.localeCompare(b.date));
