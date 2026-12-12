@@ -1,5 +1,6 @@
 /* ミヤテック 現場ログ
- * データは端末のブラウザ内 (IndexedDB) に保存されます。
+ * データは Google スプレッドシート（Apps Script 経由）に保存して全端末で共有します。
+ * 端末のブラウザ内 (IndexedDB) にも控えを持ち、通信できないときは後でまとめて送ります。
  */
 (() => {
   'use strict';
@@ -24,11 +25,13 @@
   let db;
   function openDB() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains('sites')) d.createObjectStore('sites', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('notes')) d.createObjectStore('notes', { keyPath: 'month' });
+        // 共有先へまだ送れていない変更
+        if (!d.objectStoreNames.contains('outbox')) d.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -47,6 +50,126 @@
   const dbPut = (store, v) => tx(store, 'readwrite', (s) => s.put(v));
   const dbDel = (store, k) => tx(store, 'readwrite', (s) => s.delete(k));
   const dbClear = (store) => tx(store, 'readwrite', (s) => s.clear());
+  const outAdd = (op) => tx('outbox', 'readwrite', (s) => s.add(op));
+
+  // ---------- 共有（Google スプレッドシート） ----------
+  // Apps Script ウェブアプリの URL（…/exec）。合言葉は端末ごとに一度だけ入力
+  const SYNC_URL = 'https://script.google.com/macros/s/AKfycbzECvd7qRFHRka5KxCs7gJMvENGpTsAvthYoZ9_1-X2-VoDB3pBwvpfmaH717FwEFYFlQ/exec';
+  const syncUrl = () => localStorage.getItem('genba-url') || SYNC_URL;
+  const syncKey = () => localStorage.getItem('genba-key') || '';
+  const syncOn = () => !!(syncUrl() && syncKey());
+  let syncError = '';
+
+  async function api(action, body = {}) {
+    const r = await fetch(syncUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // プリフライトなしで送る
+      body: JSON.stringify({ ...body, action, key: syncKey() }),
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '共有先でエラー');
+    return j;
+  }
+
+  async function queue(op) {
+    await outAdd(op);
+    flush();
+  }
+
+  let flushing = false;
+  async function flush() {
+    if (flushing || !syncOn()) { updateSyncBadge(); return; }
+    flushing = true;
+    updateSyncBadge();
+    try {
+      const ops = await dbAll('outbox');
+      for (const op of ops) {
+        const { seq, ...body } = op;
+        const res = await api(op.action, body);
+        // 写真はドライブの URL に置き換わって戻ってくる
+        if (op.action === 'putSite' && res.site) {
+          const cur = state.sites.find((x) => x.id === res.site.id);
+          if (cur && cur.updatedAt === op.site.updatedAt) {
+            cur.photos = res.site.photos;
+            await dbPut('sites', cur);
+          }
+        }
+        await dbDel('outbox', seq);
+      }
+      syncError = '';
+    } catch (err) {
+      syncError = err.message || String(err);
+    } finally {
+      flushing = false;
+      updateSyncBadge();
+    }
+  }
+
+  // 共有先の内容で端末の控えを置き換える（未送信があるときは先に送る）
+  let pulling = false;
+  async function pull() {
+    if (pulling || !syncOn()) { updateSyncBadge(); return; }
+    pulling = true;
+    updateSyncBadge();
+    try {
+      await flush();
+      if ((await dbAll('outbox')).length) return;
+      const res = await api('list');
+      const remoteIds = new Set(res.sites.map((s) => s.id));
+      let sites = res.sites;
+      const notes = { ...(res.notes || {}) };
+      // この端末で初めて共有につないだとき：端末にだけある記録を共有先へ送る
+      if (!localStorage.getItem('genba-shared-once')) {
+        const extra = state.sites.filter((s) => !remoteIds.has(s.id));
+        for (const s of extra) await outAdd({ action: 'putSite', site: s });
+        for (const [month, text] of Object.entries(state.notes)) {
+          if (text && !notes[month]) { notes[month] = text; await outAdd({ action: 'putNote', month, text }); }
+        }
+        sites = sites.concat(extra);
+        localStorage.setItem('genba-shared-once', '1');
+      }
+      await dbClear('sites');
+      for (const s of sites) await dbPut('sites', s);
+      await dbClear('notes');
+      for (const [month, text] of Object.entries(notes)) await dbPut('notes', { month, text });
+      await loadAll();
+      syncError = '';
+      render();
+    } catch (err) {
+      syncError = err.message || String(err);
+    } finally {
+      pulling = false;
+      updateSyncBadge();
+    }
+    flush();
+  }
+
+  async function updateSyncBadge() {
+    const el = $('#sync-status');
+    if (!el) return;
+    const n = db ? (await dbAll('outbox')).length : 0;
+    let text, cls;
+    if (!syncOn()) { text = '共有：未設定'; cls = 'warn'; }
+    else if (syncError) { text = n ? `未送信 ${n}件` : '共有：つながりません'; cls = 'warn'; }
+    else if (n || flushing || pulling) { text = '同期中…'; cls = ''; }
+    else { text = '☁ 共有中'; cls = 'good'; }
+    el.textContent = text;
+    el.className = 'sync ' + cls;
+    el.title = syncError || '';
+  }
+
+  function setupSync() {
+    if (!SYNC_URL || localStorage.getItem('genba-url')) {
+      const u = prompt('共有先の URL（Apps Script の …/exec）', syncUrl());
+      if (u === null) return;
+      if (u.trim()) localStorage.setItem('genba-url', u.trim()); else localStorage.removeItem('genba-url');
+    }
+    const k = prompt('共有の合言葉', syncKey());
+    if (k === null) return;
+    localStorage.setItem('genba-key', k.trim());
+    syncError = '';
+    pull();
+  }
 
   // ---------- 状態 ----------
   const now = new Date();
@@ -308,6 +431,7 @@
       timer = setTimeout(async () => {
         state.notes[key] = e.target.value;
         await dbPut('notes', { month: key, text: e.target.value });
+        queue({ action: 'putNote', month: key, text: e.target.value });
         $('#note-saved').textContent = '保存しました';
         setTimeout(() => { const s = $('#note-saved'); if (s) s.textContent = ''; }, 1500);
       }, 500);
@@ -669,6 +793,7 @@
     };
     await dbPut('sites', site);
     state.sites = state.sites.filter((x) => x.id !== site.id).concat(site);
+    queue({ action: 'putSite', site });
     $('#dlg-form').close();
     const [y, m] = site.date.split('-').map(Number);
     setMonth(y, m);
@@ -679,6 +804,7 @@
     if (!id || !confirm('この現場を削除しますか？')) return;
     await dbDel('sites', id);
     state.sites = state.sites.filter((x) => x.id !== id);
+    queue({ action: 'deleteSite', id });
     $('#dlg-form').close();
     render();
   };
@@ -717,9 +843,15 @@
       const data = JSON.parse(await f.text());
       if (!Array.isArray(data.sites)) throw new Error('形式が違います');
       const replace = confirm(`${data.sites.length}件の現場を読み込みます。\n\nOK：今のデータを置き換える\nキャンセル：今のデータに追加（同じ現場は上書き）`);
-      if (replace) { await dbClear('sites'); await dbClear('notes'); }
-      for (const s of data.sites) if (s && s.id && s.name && s.date) await dbPut('sites', s);
-      for (const [month, text] of Object.entries(data.notes || {})) await dbPut('notes', { month, text });
+      const valid = data.sites.filter((s) => s && s.id && s.name && s.date);
+      if (replace) {
+        const keep = new Set(valid.map((s) => s.id));
+        for (const s of state.sites) if (!keep.has(s.id)) await outAdd({ action: 'deleteSite', id: s.id });
+        await dbClear('sites'); await dbClear('notes');
+      }
+      for (const s of valid) { await dbPut('sites', s); await outAdd({ action: 'putSite', site: s }); }
+      for (const [month, text] of Object.entries(data.notes || {})) { await dbPut('notes', { month, text }); await outAdd({ action: 'putNote', month, text }); }
+      flush();
       await loadAll();
       render();
       alert('読み込みました');
@@ -739,6 +871,11 @@
     await loadAll();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     render();
+    $('#sync-status').onclick = setupSync;
+    $('#btn-sync-setup').onclick = () => { $('#menu').hidden = true; setupSync(); };
+    pull();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
+    window.addEventListener('online', () => pull());
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }

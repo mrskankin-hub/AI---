@@ -16,11 +16,13 @@
 <header class="app-header">
   <h1>ミヤテック 現場ログ</h1>
   <div class="header-actions">
+    <button id="sync-status" class="sync" type="button">共有：未設定</button>
     <button id="btn-menu" class="icon-btn" aria-label="メニュー">⋯</button>
   </div>
   <div id="menu" class="menu" hidden>
     <button id="btn-export">バックアップを書き出す (JSON)</button>
     <button id="btn-export-csv">月の一覧をCSVで書き出す</button>
+    <button id="btn-sync-setup">共有の設定（URL・合言葉）</button>
     <label class="menu-file">バックアップを読み込む<input type="file" id="file-import" accept="application/json"></label>
   </div>
 </header>

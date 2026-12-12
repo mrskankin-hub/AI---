@@ -163,3 +163,9 @@ details.more { margin-top: 12px; border-top: 1px solid var(--line); padding-top:
 details.more summary { cursor: pointer; color: var(--brand-2); font-size: 14px; }
 /* iPhoneで入力時に画面が拡大されないよう16px */
 dialog input:not([type=file]):not([type=radio]), dialog select, dialog textarea { font-size: 16px; }
+
+/* 共有の状態 */
+.header-actions { display: flex; align-items: center; gap: 4px; }
+.sync { border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff; border-radius: 999px; font-size: 12px; padding: 3px 10px; white-space: nowrap; }
+.sync.good { border-color: rgba(255,255,255,.35); opacity: .9; }
+.sync.warn { background: #f6c344; border-color: #f6c344; color: #3a2a00; }
