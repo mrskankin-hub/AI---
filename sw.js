@@ -1,5 +1,5 @@
 // オフラインでもアプリ本体が開けるようにキャッシュする（地図タイルは通信時のみ）
-const CACHE = 'genba-v3';
+const CACHE = 'genba-v4';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg',
   './vendor/leaflet/leaflet.css',

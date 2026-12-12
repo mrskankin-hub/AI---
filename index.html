@@ -142,6 +142,27 @@
   </div>
 </dialog>
 
+<!-- 共有の設定 -->
+<dialog id="dlg-sync" class="sheet small-sheet">
+  <form id="sync-form" method="dialog">
+    <div class="sheet-head">
+      <h2>共有の設定</h2>
+      <button type="button" class="icon-btn" data-close>✕</button>
+    </div>
+    <label>合言葉<input name="key" type="text" inputmode="numeric" autocomplete="off" placeholder="例：123456"></label>
+    <details>
+      <summary class="muted">共有先の URL（ふつうは変更不要）</summary>
+      <input name="url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    </details>
+    <p id="sync-msg" class="muted"></p>
+    <div class="sheet-foot">
+      <button type="button" data-close>キャンセル</button>
+      <span class="spacer"></span>
+      <button type="submit" class="primary">つなぐ</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- 月選択 -->
 <dialog id="dlg-month" class="sheet small-sheet">
   <div class="sheet-head">

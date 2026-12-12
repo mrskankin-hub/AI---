@@ -158,18 +158,27 @@
     el.title = syncError || '';
   }
 
+  // 共有の設定（prompt() が使えないブラウザがあるので画面内の入力欄で）
   function setupSync() {
-    if (!SYNC_URL || localStorage.getItem('genba-url')) {
-      const u = prompt('共有先の URL（Apps Script の …/exec）', syncUrl());
-      if (u === null) return;
-      if (u.trim()) localStorage.setItem('genba-url', u.trim()); else localStorage.removeItem('genba-url');
-    }
-    const k = prompt('共有の合言葉', syncKey());
-    if (k === null) return;
-    localStorage.setItem('genba-key', k.trim());
-    syncError = '';
-    pull();
+    const f = $('#sync-form');
+    f.key.value = syncKey();
+    f.url.value = localStorage.getItem('genba-url') || '';
+    $('#sync-msg').textContent = syncError ? `前回のエラー：${syncError}` : '';
+    $('#dlg-sync').showModal();
   }
+  $('#sync-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const u = f.url.value.trim();
+    if (u) localStorage.setItem('genba-url', u); else localStorage.removeItem('genba-url');
+    localStorage.setItem('genba-key', f.key.value.trim());
+    if (!syncOn()) { $('#sync-msg').textContent = '合言葉を入れてください'; return; }
+    $('#sync-msg').textContent = 'つないでいます…';
+    syncError = '';
+    await pull();
+    if (syncError) { $('#sync-msg').textContent = `つながりませんでした：${syncError}`; return; }
+    $('#dlg-sync').close();
+  });
 
   // ---------- 状態 ----------
   const now = new Date();
